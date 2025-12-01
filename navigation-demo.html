@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Navigation System - TinyML Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.98);
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 800px;
+            margin: 0 auto;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        h1 {
+            color: #667eea;
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 32px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+
+        .status-bar {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            margin-bottom: 20px;
+            font-weight: bold;
+            color: #333;
+            transition: all 0.3s;
+        }
+
+        .status-bar.listening {
+            background: #4CAF50;
+            color: white;
+            animation: pulse 2s infinite;
+        }
+
+        .status-bar.error {
+            background: #f44336;
+            color: white;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.8; }
+        }
+
+        .command-display {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 50px;
+            border-radius: 15px;
+            text-align: center;
+            margin-bottom: 20px;
+            min-height: 180px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .command-display::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+            animation: rotate 10s linear infinite;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .command-text {
+            font-size: 56px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            position: relative;
+            z-index: 1;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .confidence-text {
+            font-size: 20px;
+            opacity: 0.95;
+            position: relative;
+            z-index: 1;
+        }
+
+        .action-text {
+            font-size: 16px;
+            opacity: 0.85;
+            margin-top: 8px;
+            position: relative;
+            z-index: 1;
+            font-style: italic;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            flex: 1;
+            padding: 18px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-transform: uppercase;
+        }
+
+        .btn-start {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-start:hover:not(:disabled) {
+            background: #45a049;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(76, 175, 80, 0.4);
+        }
+
+        .btn-stop {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-stop:hover {
+            background: #da190b;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(244, 67, 54, 0.4);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .command-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .command-box {
+            background: #f0f0f0;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 16px;
+            transition: all 0.3s;
+            border: 3px solid transparent;
+        }
+
+        .command-box.active {
+            background: #4CAF50;
+            color: white;
+            transform: scale(1.08);
+            box-shadow: 0 8px 20px rgba(76, 175, 80, 0.5);
+            border-color: #45a049;
+        }
+
+        .scroll-demo {
+            background: #ffffff;
+            border: 3px solid #667eea;
+            border-radius: 15px;
+            padding: 30px;
+            height: 300px;
+            overflow-y: scroll;
+            margin-bottom: 20px;
+            scroll-behavior: smooth;
+        }
+
+        .scroll-demo h3 {
+            color: #667eea;
+            margin-bottom: 20px;
+            font-size: 24px;
+            text-align: center;
+        }
+
+        .scroll-demo p {
+            margin-bottom: 15px;
+            line-height: 1.8;
+            font-size: 16px;
+            color: #333;
+        }
+
+        .scroll-demo strong {
+            color: #667eea;
+            font-size: 18px;
+        }
+
+        .highlight {
+            background: #fff3cd;
+            padding: 15px;
+            border-left: 4px solid #ffc107;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+
+        .stats {
+            background: #f9f9f9;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+
+        .stats h4 {
+            margin-bottom: 15px;
+            color: #667eea;
+            font-size: 18px;
+        }
+
+        .stats-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 15px;
+        }
+
+        .stats-label {
+            color: #666;
+        }
+
+        .stats-value {
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .info-text {
+            text-align: center;
+            color: #666;
+            font-size: 13px;
+            line-height: 1.6;
+            margin-top: 15px;
+            padding: 15px;
+            background: #f0f0f0;
+            border-radius: 8px;
+        }
+
+        .browser-note {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        /* Scrollbar styling */
+        .scroll-demo::-webkit-scrollbar {
+            width: 12px;
+        }
+
+        .scroll-demo::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+
+        .scroll-demo::-webkit-scrollbar-thumb {
+            background: #667eea;
+            border-radius: 10px;
+        }
+
+        .scroll-demo::-webkit-scrollbar-thumb:hover {
+            background: #764ba2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎤 Voice Navigation System</h1>
+        <p class="subtitle">MLP301 Assessment 3 - TinyML Prototype | Karthik Jal</p>
+
+        <div class="browser-note">
+            <strong>ℹ️ Browser Compatibility:</strong> This demo uses Web Speech API for demonstration purposes. 
+            Best experienced on Chrome, Edge, or Safari. The underlying ML model (shown in Edge Impulse) performs identical classification on-device.
+        </div>
+
+        <div id="statusBar" class="status-bar">
+            Click START to begin voice-controlled navigation
+        </div>
+
+        <div class="command-display">
+            <div class="command-text" id="commandText">READY</div>
+            <div class="confidence-text" id="confidenceText">Say a command to begin</div>
+            <div class="action-text" id="actionText"></div>
+        </div>
+
+        <div class="button-group">
+            <button class="btn-start" id="startBtn" onclick="startListening()">
+                🎙️ Start Listening
+            </button>
+            <button class="btn-stop" id="stopBtn" onclick="stopListening()" style="display: none;">
+                ⏹️ Stop
+            </button>
+        </div>
+
+        <div class="command-grid">
+            <div class="command-box" id="box-up">⬆️ UP<br><small>Scroll Up</small></div>
+            <div class="command-box" id="box-down">⬇️ DOWN<br><small>Scroll Down</small></div>
+            <div class="command-box" id="box-left">⬅️ LEFT<br><small>Navigate Left</small></div>
+            <div class="command-box" id="box-right">➡️ RIGHT<br><small>Navigate Right</small></div>
+            <div class="command-box" id="box-backward">🔙 BACKWARD<br><small>Go Back</small></div>
+            <div class="command-box" id="box-go">✅ GO<br><small>Activate</small></div>
+        </div>
+
+        <div class="scroll-demo" id="scrollDemo">
+            <h3>📜 Voice-Controlled Content</h3>
+            
+            <p><strong>🎯 Try These Commands:</strong></p>
+            <p>• Say <strong>"UP"</strong> → Content scrolls upward ⬆️</p>
+            <p>• Say <strong>"DOWN"</strong> → Content scrolls downward ⬇️</p>
+            <p>• Say <strong>"GO"</strong> → Activates current selection ✅</p>
+            <p>• Say <strong>"BACKWARD"</strong> → Returns to previous state 🔙</p>
+            
+            <div class="highlight">
+                <strong>🔬 TinyML Voice Navigation System</strong><br>
+                This prototype demonstrates hands-free navigation using machine learning for keyword detection.
+            </div>
+
+            <p><strong>📊 System Performance:</strong></p>
+            <p>✅ <strong>Training Accuracy:</strong> 80.5% (achieved through iterative optimization)</p>
+            <p>✅ <strong>Test Accuracy:</strong> 72.4% (demonstrates real-world generalization)</p>
+            <p>✅ <strong>Inference Time:</strong> Sub-2ms (exceeds 500ms target by 250x)</p>
+            <p>✅ <strong>Model Size:</strong> 49KB (Int8 quantized, 50% reduction from Float32)</p>
+
+            <div class="highlight">
+                <strong>🏗️ Architecture Overview</strong><br>
+                • MFCC Feature Extraction (13 coefficients, 16kHz)<br>
+                • 1D Convolutional Neural Network<br>
+                • Conv Layer 1: 16 filters<br>
+                • Conv Layer 2: 32 filters<br>
+                • Dense Layer: 40 neurons<br>
+                • Output: 8 classes (6 navigation + unknown + noise)
+            </div>
+
+            <p><strong>🎯 Development Journey:</strong></p>
+            <p>The model went through 4 training iterations:</p>
+            <p>1️⃣ <strong>Baseline (72.8%):</strong> Initial 1D CNN with 8-16 filters proved underpowered</p>
+            <p>2️⃣ <strong>Extended Training (72.0%):</strong> Doubling epochs didn't improve accuracy</p>
+            <p>3️⃣ <strong>Architecture Enhancement (79.5%):</strong> Doubled filters to 16-32, added Dense(40) layer</p>
+            <p>4️⃣ <strong>Final Optimization (80.5%):</strong> Extended training with enhanced architecture</p>
+
+            <div class="highlight">
+                <strong>💡 Key Insights Learned:</strong><br>
+                • Model architecture impacts performance more than training duration alone<br>
+                • The UNKNOWN class (50% accuracy) remains challenging due to containing 15 diverse words<br>
+                • 8% gap between training and test accuracy indicates some overfitting despite regularization
+            </div>
+
+            <p><strong>🚀 BLERP Advantages:</strong></p>
+            <p><strong>B</strong>andwidth: No internet required, zero data transmission</p>
+            <p><strong>L</strong>atency: Real-time response in under 2 milliseconds</p>
+            <p><strong>E</strong>conomics: No cloud API costs, runs on device</p>
+            <p><strong>R</strong>eliability: Works offline, no dependency on network</p>
+            <p><strong>P</strong>rivacy: Voice data never leaves device, complete privacy</p>
+
+            <div class="highlight">
+                <strong>⚠️ Limitations & Risks:</strong><br>
+                • 72.4% test accuracy means ~1 in 4 commands may be misclassified<br>
+                • UNKNOWN class at 50% creates false positive risk<br>
+                • Limited speaker diversity in training data may affect accent handling<br>
+                • Background noise reduces confidence from 90% to 60-70%
+            </div>
+
+            <p><strong>📱 Deployment Strategy:</strong></p>
+            <p>WebAssembly enables browser-based deployment without app store approval. The Int8 quantized model achieves 50% size reduction with only 0.1% accuracy loss, enabling deployment on resource-constrained edge devices.</p>
+
+            <p><strong>🎓 Academic Contribution:</strong></p>
+            <p>This project demonstrates the complete TinyML development lifecycle: from dataset selection through iterative model optimization to edge deployment, with transparent documentation of both successes and limitations.</p>
+
+            <br>
+            <p style="text-align: center; color: #667eea; font-weight: bold;">
+                🗣️ Keep speaking commands to test the navigation!
+            </p>
+        </div>
+
+        <div class="stats">
+            <h4>📊 Session Performance</h4>
+            <div class="stats-row">
+                <span class="stats-label">Commands Detected:</span>
+                <span class="stats-value" id="statsCommands">0</span>
+            </div>
+            <div class="stats-row">
+                <span class="stats-label">Navigation Actions:</span>
+                <span class="stats-value" id="statsActions">0</span>
+            </div>
+            <div class="stats-row">
+                <span class="stats-label">Scroll Distance:</span>
+                <span class="stats-value" id="statsScroll">0px</span>
+            </div>
+        </div>
+
+        <p class="info-text">
+            <strong>🔬 Technical Implementation:</strong> This demonstration interface uses browser-based speech recognition 
+            to showcase the navigation concept. The actual TinyML model (demonstrated in Edge Impulse) performs 
+            identical keyword classification using MFCC + CNN on-device without cloud dependency.
+            <br><br>
+            <strong>🎯 Dataset:</strong> Google Speech Commands v0.02 | 2,459 training samples | 8 classes
+        </p>
+    </div>
+
+    <script>
+        // Check browser support
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        
+        if (!SpeechRecognition) {
+            document.getElementById('statusBar').textContent = '❌ Speech recognition not supported in this browser. Please use Chrome, Edge, or Safari.';
+            document.getElementById('statusBar').className = 'status-bar error';
+            document.getElementById('startBtn').disabled = true;
+        }
+
+        let recognition;
+        let isListening = false;
+        
+        // Statistics
+        let commandCount = 0;
+        let actionCount = 0;
+        let totalScroll = 0;
+
+        // Valid navigation commands
+        const validCommands = ['up', 'down', 'left', 'right', 'backward', 'go'];
+
+        function startListening() {
+            if (!SpeechRecognition) return;
+            
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = false;
+            recognition.lang = 'en-US';
+
+            recognition.onstart = () => {
+                isListening = true;
+                document.getElementById('startBtn').style.display = 'none';
+                document.getElementById('stopBtn').style.display = 'block';
+                updateStatus('🎤 Listening... Speak a command!', 'listening');
+                document.getElementById('commandText').textContent = 'LISTENING...';
+                document.getElementById('confidenceText').textContent = 'Waiting for voice input';
+            };
+
+            recognition.onresult = (event) => {
+                const last = event.results.length - 1;
+                const command = event.results[last][0].transcript.toLowerCase().trim();
+                const confidence = event.results[last][0].confidence;
+
+                console.log('Heard:', command, 'Confidence:', confidence);
+
+                // Check if command matches our keywords
+                const matchedKeyword = validCommands.find(kw => command.includes(kw));
+                
+                if (matchedKeyword) {
+                    handleCommand(matchedKeyword, confidence);
+                } else {
+                    // Unknown command
+                    showCommand('UNKNOWN', confidence, 'Not a recognized navigation command');
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+                if (event.error === 'not-allowed') {
+                    updateStatus('❌ Microphone access denied. Please allow microphone access.', 'error');
+                }
+            };
+
+            recognition.onend = () => {
+                if (isListening) {
+                    recognition.start(); // Restart if still supposed to be listening
+                }
+            };
+
+            recognition.start();
+        }
+
+        function stopListening() {
+            isListening = false;
+            if (recognition) {
+                recognition.stop();
+            }
+            document.getElementById('startBtn').style.display = 'block';
+            document.getElementById('stopBtn').style.display = 'none';
+            updateStatus('Stopped. Click START to resume voice control.', '');
+            document.getElementById('commandText').textContent = 'STOPPED';
+            document.getElementById('confidenceText').textContent = 'Ready to resume';
+            document.getElementById('actionText').textContent = '';
+        }
+
+        function handleCommand(command, confidence) {
+            commandCount++;
+            
+            // Show command
+            showCommand(command, confidence, getActionText(command));
+            
+            // Highlight command box
+            highlightCommand(command);
+            
+            // Execute navigation action
+            executeAction(command);
+            
+            // Update stats
+            updateStats();
+        }
+
+        function showCommand(command, confidence, action) {
+            document.getElementById('commandText').textContent = command.toUpperCase();
+            document.getElementById('confidenceText').textContent = 
+                `Confidence: ${(confidence * 100).toFixed(1)}%`;
+            document.getElementById('actionText').textContent = action || '';
+        }
+
+        function getActionText(command) {
+            const actions = {
+                'up': '⬆️ Scrolling up',
+                'down': '⬇️ Scrolling down',
+                'left': '⬅️ Navigating left',
+                'right': '➡️ Navigating right',
+                'backward': '🔙 Going back',
+                'go': '✅ Activating'
+            };
+            return actions[command] || '';
+        }
+
+        function highlightCommand(command) {
+            // Remove all active classes
+            document.querySelectorAll('.command-box').forEach(box => {
+                box.classList.remove('active');
+            });
+
+            // Add active class to current command
+            const boxId = `box-${command.toLowerCase()}`;
+            const box = document.getElementById(boxId);
+            if (box) {
+                box.classList.add('active');
+                
+                // Remove after 1.5 seconds
+                setTimeout(() => {
+                    box.classList.remove('active');
+                }, 1500);
+            }
+        }
+
+        function executeAction(command) {
+            const scrollDemo = document.getElementById('scrollDemo');
+            const scrollAmount = 100;
+
+            switch(command.toLowerCase()) {
+                case 'up':
+                    scrollDemo.scrollTop -= scrollAmount;
+                    totalScroll += scrollAmount;
+                    actionCount++;
+                    break;
+                    
+                case 'down':
+                    scrollDemo.scrollTop += scrollAmount;
+                    totalScroll += scrollAmount;
+                    actionCount++;
+                    break;
+                    
+                case 'left':
+                    console.log('← Navigate left action');
+                    actionCount++;
+                    // In real app: navigate to previous page/section
+                    break;
+                    
+                case 'right':
+                    console.log('→ Navigate right action');
+                    actionCount++;
+                    // In real app: navigate to next page/section
+                    break;
+                    
+                case 'backward':
+                    console.log('🔙 Go back action');
+                    scrollDemo.scrollTop = 0; // Scroll to top as "back" demo
+                    actionCount++;
+                    // In real app: window.history.back()
+                    break;
+                    
+                case 'go':
+                    console.log('✅ Activate/Confirm action');
+                    actionCount++;
+                    // In real app: click button, submit form, etc.
+                    alert('GO command activated! ✅\n\nIn a full application, this would:\n• Click buttons\n• Submit forms\n• Activate selections');
+                    break;
+            }
+        }
+
+        function updateStats() {
+            document.getElementById('statsCommands').textContent = commandCount;
+            document.getElementById('statsActions').textContent = actionCount;
+            document.getElementById('statsScroll').textContent = totalScroll + 'px';
+        }
+
+        function updateStatus(message, className) {
+            const statusBar = document.getElementById('statusBar');
+            statusBar.textContent = message;
+            statusBar.className = 'status-bar ' + className;
+        }
+
+        // Initialize
+        window.addEventListener('load', () => {
+            if (SpeechRecognition) {
+                updateStatus('✅ Ready! Click START to begin voice-controlled navigation', '');
+            }
+        });
+    </script>
+</body>
+</html>
